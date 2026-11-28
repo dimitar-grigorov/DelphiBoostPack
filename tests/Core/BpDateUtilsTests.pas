@@ -66,6 +66,7 @@ type
     procedure TestUnixEpochZero;
     procedure TestUnixKnownValue;
     procedure TestUnixPre1970;
+    procedure TestUnixCutsAFractionOfASecond;
     procedure TestUnixAnchorsBefore1900;
     procedure TestUnixPast2038;
     procedure TestUnixRoundTrip;
@@ -658,6 +659,15 @@ begin
   CheckEqualsI64(-2209161600001,
     BpDateTimeToUnixMS(BpISO8601ToDateTime('1899-12-29T23:59:59.999Z')),
     'ms before zero back');
+end;
+
+procedure TBpDateUtilsTests.TestUnixCutsAFractionOfASecond;
+begin
+  // as JavaScript and .NET do: 23:59:59.700 is still that second and that day
+  CheckEqualsI64(1000000000,
+    BpDateTimeToUnix(EncodeDate(2001, 9, 9) + EncodeTime(1, 46, 40, 700)), 'after the epoch');
+  CheckEqualsI64(-1,
+    BpDateTimeToUnix(EncodeDate(1969, 12, 31) + EncodeTime(23, 59, 59, 700)), 'before it');
 end;
 
 procedure TBpDateUtilsTests.TestUnixPast2038;

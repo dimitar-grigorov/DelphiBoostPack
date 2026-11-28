@@ -29,6 +29,7 @@ type
     procedure TestIsUnderOnAPathEqualToItsRoot;
     procedure TestIsUnderAcrossMixedSeparators;
     procedure TestIsUnderOfADriveRoot;
+    procedure TestDotSegmentsAreResolvedBeforeComparing;
     procedure TestRelativeToKeepsTheCallersCase;
     procedure TestRelativeToOutsideTheRootIsEmpty;
     procedure TestRelativeToKeepsATrailingSlash;
@@ -230,6 +231,19 @@ begin
   CheckTrue(BpPathIsUnder('\\server\share\x', '\\server\share'),
     'a share is a directory for this question');
   CheckTrue(BpPathIsUnder('\\?\C:\a\b', '\\?\C:\a'), 'and a verbatim root works too');
+end;
+
+procedure TBpPathUtilsTests.TestDotSegmentsAreResolvedBeforeComparing;
+begin
+  CheckFalse(BpPathIsUnder('C:\Data\..\Windows\win.ini', 'C:\Data'), '.. climbs out of the root');
+  CheckTrue(BpPathIsUnder('C:\Data\Sub\..\x.txt', 'C:\Data'), '.. that stays inside');
+  CheckTrue(BpPathIsUnder('C:\Data\.\x.txt', 'C:\Other\..\Data'), 'dots on both sides');
+  CheckFalse(BpPathUnderAnyRoot('C:\Data\..\..\x', ['C:\Data']), 'above the drive root there is nothing');
+  CheckTrue(BpPathSame('C:\a\\b', 'C:\a\b'), 'a doubled separator');
+  CheckTrue(BpPathSame('C:\a\.\b\c\..', 'C:\a\b'), 'both dot segments');
+  CheckTrue(BpPathIsUnder('\\server\share\a\..\b', '\\server\share'), 'a UNC root keeps its two separators');
+  CheckFalse(BpPathSame('..\a', 'a'), 'a relative path keeps the .. it cannot resolve');
+  CheckEquals('Sub/x.txt', BpPathRelativeTo('C:\Data\.\Sub\\x.txt', 'C:\Data'), 'the tail comes back resolved');
 end;
 
 procedure TBpPathUtilsTests.TestRelativeToKeepsTheCallersCase;

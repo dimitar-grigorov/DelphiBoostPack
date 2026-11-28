@@ -18,6 +18,7 @@ type
     class procedure SetPassword(const aService, aUserName, aSecret: WideString);
     // raises EbpCredentials when the entry does not exist
     class function GetPassword(const aService, aUserName: WideString): WideString;
+    // False when the entry is missing or the vault cannot be read; never raises
     class function TryGetPassword(const aService, aUserName: WideString;
       out aSecret: WideString): Boolean;
     // True when the entry existed, False when it was not there
@@ -167,8 +168,9 @@ begin
     RaiseLastCredError('CredWriteW');
 end;
 
+// aRaise False is the Try* contract: any failure to read answers False, not only a missing entry
 function TryReadBlob(const aService, aUserName: WideString;
-  out aBlob: AnsiString): Boolean;
+  out aBlob: AnsiString; aRaise: Boolean): Boolean;
 var
   lvCred: PbpCredentialW;
   lvTarget: WideString;
@@ -181,7 +183,7 @@ begin
   lvTarget := BuildTargetName(aService, aUserName);
   if not CredReadW(PWideChar(lvTarget), gcCredTypeGeneric, 0, lvCred) then
   begin
-    if GetLastError = gcErrorNotFound then
+    if (GetLastError = gcErrorNotFound) or not aRaise then
     begin
       Result := False;
       Exit;
@@ -239,13 +241,13 @@ begin
   end;
 end;
 
-class function TbpCredentials.TryGetPassword(const aService, aUserName: WideString;
-  out aSecret: WideString): Boolean;
+function ReadSecret(const aService, aUserName: WideString;
+  out aSecret: WideString; aRaise: Boolean): Boolean;
 var
   lvBlob: AnsiString;
 begin
   aSecret := '';
-  Result := TryReadBlob(aService, aUserName, lvBlob);
+  Result := TryReadBlob(aService, aUserName, lvBlob, aRaise);
   try
     if Result then
       aSecret := BytesToSecret(lvBlob);
@@ -254,10 +256,17 @@ begin
   end;
 end;
 
+class function TbpCredentials.TryGetPassword(const aService, aUserName: WideString;
+  out aSecret: WideString): Boolean;
+begin
+  Result := ReadSecret(aService, aUserName, aSecret, False);
+end;
+
 class function TbpCredentials.GetPassword(const aService,
   aUserName: WideString): WideString;
 begin
-  if not TryGetPassword(aService, aUserName, Result) then
+  // a vault that will not answer is reported as itself, not as a missing entry
+  if not ReadSecret(aService, aUserName, Result, True) then
     RaiseNotFound(aService, aUserName);
 end;
 
@@ -363,7 +372,7 @@ var
   lvCipher, lvPlain: AnsiString;
 begin
   aSecret := '';
-  Result := TryReadBlob(aService, aUserName, lvCipher);
+  Result := TryReadBlob(aService, aUserName, lvCipher, False);
   if not Result then
     Exit;
   try
@@ -401,7 +410,7 @@ begin
   if TryGetPasswordProtected(aService, aUserName, aEntropy, Result) then
     Exit;
   // will not unprotect is not the same as missing
-  if TryReadBlob(aService, aUserName, lvBlob) then
+  if TryReadBlob(aService, aUserName, lvBlob, True) then
   begin
     WipeString(lvBlob);
     raise EbpCredentials.CreateFmt('Credential for service ''%s'', user ''%s'' will not ' +

@@ -274,6 +274,8 @@ begin
 end;
 
 function TbpIntList.Add(aItem: Integer): Integer;
+var
+  lvLow, lvHigh, lvMid: Integer;
 begin
   if FSorted then
   begin
@@ -283,9 +285,18 @@ begin
         dupIgnore: Exit;
         dupError: raise EListError.Create(SBpDuplicateItem);
       end;
-      // past the equal run, so equal values stay in insertion order
-      while (Result < FCount) and (FList[Result] = aItem) do
-        Inc(Result);
+      // past the equal run, so equal values stay in insertion order; bisected, a long run is common
+      lvLow := Result + 1;
+      lvHigh := FCount - 1;
+      while lvLow <= lvHigh do
+      begin
+        lvMid := (lvLow + lvHigh) shr 1;
+        if FList[lvMid] = aItem then
+          lvLow := lvMid + 1
+        else
+          lvHigh := lvMid - 1;
+      end;
+      Result := lvLow;
     end;
   end
   else

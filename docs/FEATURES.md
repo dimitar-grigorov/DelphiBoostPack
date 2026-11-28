@@ -58,7 +58,7 @@ A 404 is a response, not an exception. Only transport failures raise `EbpHttpCli
 
 **Redirects.** Followed by the client, since WinInet replays the header block on every hop unedited. A hop to another origin (scheme, host or port) loses the persistent headers plus `Authorization`, `Cookie` and `Proxy-Authorization` for good, except the same host upgraded from `http` to `https`, as in `requests`. Method per [WHATWG fetch](https://fetch.spec.whatwg.org/#http-redirect-fetch): 303 to GET unless HEAD, 301 and 302 only a POST, 307 and 308 unchanged; a downgraded method drops the body and its `Content-*` headers. `FollowRedirects := False` returns the 3xx instead.
 
-**Downloads.** `Download` streams to any `TStream`, `DownloadToFile` to a file, both in constant memory with `Int64` progress and a token. `DownloadToFile` writes a temporary file beside the destination, flushed and renamed over it only on a 200, so a 404, a 204, a cancel or a truncated body leaves the old file untouched and no temp file behind. Both block; `BeginDownloadToFile` (below) does not.
+**Downloads.** `Download` streams to any `TStream`, `DownloadToFile` to a file, both in constant memory with `Int64` progress and a token. `DownloadToFile` writes a temporary file beside the destination, flushed and renamed over it only on a 200, so a 404, a 204, a cancel or a truncated body leaves the old file untouched and no temp file behind. Neither raises on such a status, so check `StatusCode`. Both block; `BeginDownloadToFile` (below) does not.
 
 ```pascal
 procedure TMainForm.HandleProgress(aSender: TObject; const aReceived, aTotal: Int64;
@@ -78,7 +78,8 @@ To resume, stream into a positioned `TStream` with `Range: bytes=<n>-` and check
 ```pascal
 procedure TMainForm.HandleDone(const aTask: IbpHttpTask);
 begin
-  if aTask.State = htsSucceeded then
+  // htsSucceeded means a response arrived; a 404 or a 500 is one too
+  if (aTask.State = htsSucceeded) and BpHttpResponseIsSuccess(aTask.Response) then
     Memo1.Text := BpHttpResponseText(aTask.Response);
 end;
 
@@ -104,7 +105,7 @@ FTask := FClient.BeginGet(lvUrl, HandleDone);  // FTask: IbpHttpTask, a field of
 
 A program that does not use the unit pays nothing. The sink runs on the I/O thread, one call at a time across all clients, and never sees headers. `Detach` holds a lock across the sink call, so a sink that waits on the thread calling `Detach` (`Synchronize`, `SendMessage`) deadlocks. A reused connection shows no address, since WinInet reports none without a connect step.
 
-**Text.** `Body` is bytes. `BpHttpResponseText` decodes it the way `THTTPClient`'s `ContentAsString` does: a BOM first, then the `charset` of `Content-Type`, UTF-8 when there is none or Windows has no table for it. The other way, `BpHttpUtf8` turns text into UTF-8 bytes on every compiler, so `PostJson(lvUrl, BpHttpUtf8(lvJson.ToJson))` sends UTF-8 on Delphi 2007 and on 11 alike, where passing the string as is would go through the ANSI code page.
+**Text.** `Body` is bytes. `BpHttpResponseText` decodes it the way `THTTPClient`'s `ContentAsString` does: a BOM first, then the `charset` of `Content-Type`, UTF-8 when there is none or Windows has no table for it. The other way, `BpHttpUtf8` turns text into UTF-8 bytes on every compiler, so `PostJson(lvUrl, BpHttpUtf8(lvText))` sends UTF-8 on Delphi 2007 and on 11 alike, where passing the string as is would go through the ANSI code page. Below Delphi 2009 give it ANSI text only: a `string` that already holds UTF-8, such as `ToJson` of a parsed tree, would be encoded twice, so pass that one to `PostJson` as it is.
 
 **Helpers.** `BpHttpResponseIsSuccess`, `BpHttpResponseBodyAsUtf8`, `BpHttpResponseText`, `BpHttpUtf8`, `BpHttpHeaderValue`, `BpHttpStripUserInfo`, `BpHttpProgressPercent` and `BpClassifyHttpError`, which turns a WinInet code or an HTTP status into a sentence for a user. A second block is public for the tests and the trace only: `ParseUrl`, `BuildHeaders`, `SameOrigin`, `KeepsCredentials`, `SessionHandle` and the header and redirect helpers the client runs on.
 
@@ -166,7 +167,7 @@ Memo1.Text := lvRoot.ToJsonPretty;
 
 A value built with `CreateXxx` or `Clone` is yours until `Add` or `SetValue` takes it over, and `Extract` / `ExtractName` hand it back. A container refuses `nil`, a value that already belongs somewhere, and any attach that would make a cycle; a refused call leaves the value with the caller.
 
-`ToJson(True)` escapes everything above #127 as `\uXXXX`. Below Delphi 2009 a string holds UTF-8 bytes in and out.
+`ToJson(True)` escapes everything above #127 as `\uXXXX`. Below Delphi 2009 a string holds UTF-8 bytes in and out and nothing converts: `GetStr` does not return ANSI text for the VCL, and a non-ASCII ANSI literal passed to `SetStr` goes out as ANSI bytes.
 
 ### [BpDateUtils](../src/Core/Units/BpDateUtils.pas)
 
@@ -186,7 +187,7 @@ Date-only values, `T`-or-space separators, fractional seconds and every zone for
 
 ### [TbpStringList](../src/Core/Classes/BpStringList.pas)
 
-A `TStrings` with the whole `TStringList` API, so it goes wherever one is taken. Three things differ: `IndexOf` and `IndexOfName` are O(1) through an index built on first lookup that survives every mutation, `Sort` is a stable merge sort, and hashing, equality and order all read the same case-folded characters through [BpKeyFold](#bpkeyfold).
+A `TStrings` with the whole `TStringList` API, so it goes wherever one is taken. Three things differ: `IndexOf` and `IndexOfName` are O(1) through a hash index built on first lookup (an insert or delete before the end costs the next lookup one renumbering pass), `Sort` is a stable merge sort, and hashing, equality and order all read the same case-folded characters through [BpKeyFold](#bpkeyfold).
 
 ```pascal
 lvList.Values['host'] := 'localhost';   // IndexOfName behind Values is O(1)
@@ -368,7 +369,7 @@ Each difference carries the property path and the old and new values, ready for 
 
 One ordinal relation for string keys, so a hash table and a binary search cannot disagree: `BpKeyHash`, `BpKeyEquals` and `BpKeyCompare` all read the same folded characters, with `*Buf` variants for a slice with no `Copy`. The fold is upper casing through a table built once, in place of `AnsiUpperCase`, which allocates on every call.
 
-It equals `AnsiSameText` on every single-byte pair of the active code page, which the suite checks exhaustively. It is not the collation: `AnsiCompareText` orders words linguistically, this orders bytes. `BpKeyFoldUsable` is False only on a DBCS code page before Unicode, where everything falls back to the RTL.
+It equals `AnsiSameText` on every single-byte pair of the active code page, which the suite checks exhaustively. It is not the collation: `AnsiCompareText` orders words linguistically, this orders bytes. `BpKeyFoldUsable` is False only on a DBCS code page before Unicode, where everything falls back to the RTL. Below Delphi 2009 case-insensitive keys are for ANSI text: UTF-8 bytes, such as names from `TbpJsonValue`, fold wrongly outside ASCII.
 
 ### [BpPathUtils](../src/Core/Units/BpPathUtils.pas)
 
@@ -383,7 +384,7 @@ lvFull := BpPathCombine(lvBase, lvRel);      // a rooted second argument wins
 lvKind := BpPathClassify(lvPath, lvRootLen); // pkDisk, pkUnc, pkVerbatimUnc, ...
 ```
 
-Case folds through [BpKeyFold](#bpkeyfold), never `SameText`, which is ASCII only before Delphi 2009 and so compares a Cyrillic path case-sensitively. Textual throughout: nothing resolves `.` or `..`, which keeps the relation callable inside a lock, and callers are expected to have expanded already.
+Case folds through [BpKeyFold](#bpkeyfold), never `SameText`, which is ASCII only before Delphi 2009 and so compares a Cyrillic path case-sensitively. Textual throughout, so callable inside a lock: the comparing functions collapse `.`, `..` and doubled separators without touching the disk, so `C:\Data\..\Windows` is not under `C:\Data`. `BpPathNormalize` leaves dot segments alone.
 
 `BpPathClassify` is the backbone: which of the nine Windows shapes a path is and where its root ends, so nothing open-codes a prefix test. It is why `\\?\C:\x` survives `BpPathNormalize` intact, `/` being an ordinary filename character inside a verbatim path. `BpPathCanonicalCase` alone reads the disk, and upper-cases the volume designator `FindFirstFile` cannot echo back. Reserved names, a trailing dot or space and `MAX_PATH` are out of scope.
 

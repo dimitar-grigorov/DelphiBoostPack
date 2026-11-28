@@ -660,7 +660,8 @@ begin
     on E: Exception do
       BpJsonFail(aReader, 'Number out of range');
   end;
-  if lvErr <> 0 then
+  // with the FPU exceptions masked, as a DLL may leave them, Val answers +Inf and no error
+  if (lvErr <> 0) or IsInfinite(lvFloat) then
     BpJsonFail(aReader, 'Number out of range');
   Result := TbpJsonValue.CreateFloat(lvFloat);
 end;

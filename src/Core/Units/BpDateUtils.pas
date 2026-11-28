@@ -424,9 +424,14 @@ begin
 end;
 
 function BpDateTimeToUnix(aDateTime: TDateTime): Int64;
+var
+  lvSecs: Extended;
 begin
-  // Round, never Trunc: a whole second can land just under itself as a float
-  Result := Round(DaysSinceEpoch(aDateTime) * lcSecsPerDay);
+  // floor, as JavaScript and .NET cut; half a millisecond up, since a whole second can land just under itself as a float
+  lvSecs := DaysSinceEpoch(aDateTime) * lcSecsPerDay + 0.0005;
+  Result := Trunc(lvSecs);
+  if lvSecs < Result then
+    Dec(Result);
 end;
 
 function BpUnixMSToDateTime(aUnixMillis: Int64): TDateTime;

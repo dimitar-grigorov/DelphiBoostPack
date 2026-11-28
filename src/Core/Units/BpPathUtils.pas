@@ -24,6 +24,7 @@ function BpPathClassify(const aPath: string; out aRootLen: Integer): TBpPathKind
 // '\' -> '/', one trailing separator dropped; no case change, nothing resolved
 function BpPathNormalize(const aPath: string): string;
 
+// Same and the Under family resolve '.', '..' and doubled separators first; a link on disk is not followed
 function BpPathSame(const aPathA, aPathB: string): Boolean;
 
 // strict: equal is not under, and C:\Src\App never matches C:\Src\AppData
@@ -242,9 +243,87 @@ begin
     SetLength(Result, Length(Result) - 1);
 end;
 
+// '.', '..' and doubled separators resolved below the root, textually as Windows does before it opens a path
+function CollapseDots(const aNorm: string): string;
+var
+  lvKind: TBpPathKind;
+  lvRootLen, lvLen, lvIdx, lvStart, lvSegLen, lvCount: Integer;
+  lvSegs: array of string;
+  lvSeg: string;
+  lvDirty: Boolean;
+begin
+  Result := aNorm;
+  lvKind := BpPathClassify(aNorm, lvRootLen);
+  // Windows parses nothing inside a verbatim or device path
+  if lvKind in cDeviceKinds then
+    Exit;
+  lvLen := Length(aNorm);
+
+  // most paths have nothing to resolve and leave without an allocation
+  lvDirty := False;
+  lvStart := lvRootLen + 1;
+  for lvIdx := lvStart to lvLen + 1 do
+    if (lvIdx > lvLen) or (aNorm[lvIdx] = '/') then
+    begin
+      lvSegLen := lvIdx - lvStart;
+      if ((lvSegLen = 0) and (lvIdx <= lvLen)) or
+        ((lvSegLen = 1) and (aNorm[lvStart] = '.')) or
+        ((lvSegLen = 2) and (aNorm[lvStart] = '.') and (aNorm[lvStart + 1] = '.')) then
+      begin
+        lvDirty := True;
+        Break;
+      end;
+      lvStart := lvIdx + 1;
+    end;
+  if not lvDirty then
+    Exit;
+
+  lvCount := 0;
+  lvStart := lvRootLen + 1;
+  for lvIdx := lvStart to lvLen + 1 do
+    if (lvIdx > lvLen) or (aNorm[lvIdx] = '/') then
+    begin
+      lvSeg := Copy(aNorm, lvStart, lvIdx - lvStart);
+      lvStart := lvIdx + 1;
+      if (lvSeg = '') or (lvSeg = '.') then
+        Continue;
+      if lvSeg = '..' then
+      begin
+        if (lvCount > 0) and (lvSegs[lvCount - 1] <> '..') then
+        begin
+          Dec(lvCount);
+          Continue;
+        end;
+        // above a root there is nothing; only a relative path keeps a '..' it cannot resolve
+        if lvKind in [pkRooted, pkDisk, pkUnc] then
+          Continue;
+      end;
+      if lvCount = Length(lvSegs) then
+        SetLength(lvSegs, lvCount * 2 + 4);
+      lvSegs[lvCount] := lvSeg;
+      Inc(lvCount);
+    end;
+
+  Result := Copy(aNorm, 1, lvRootLen);
+  for lvIdx := 0 to lvCount - 1 do
+  begin
+    // 'C:x' stays drive-relative: a separator after the colon would root it
+    if (Result <> '') and (Result[Length(Result)] <> '/') and
+      not ((lvIdx = 0) and (lvKind = pkDriveRelative)) then
+      Result := Result + '/';
+    Result := Result + lvSegs[lvIdx];
+  end;
+end;
+
+// the form two paths are compared in
+function CompareForm(const aPath: string): string;
+begin
+  Result := CollapseDots(BpPathNormalize(aPath));
+end;
+
 function BpPathSame(const aPathA, aPathB: string): Boolean;
 begin
-  Result := BpFoldedSame(BpPathNormalize(aPathA), BpPathNormalize(aPathB));
+  Result := BpFoldedSame(CompareForm(aPathA), CompareForm(aPathB));
 end;
 
 // where aPath's tail below aRoot starts, 0 when aPath is not strictly under it
@@ -274,7 +353,7 @@ end;
 
 function BpPathIsUnder(const aPath, aRoot: string): Boolean;
 begin
-  Result := UnderTailStart(BpPathNormalize(aPath), BpPathNormalize(aRoot)) > 0;
+  Result := UnderTailStart(CompareForm(aPath), CompareForm(aRoot)) > 0;
 end;
 
 function BpPathIsSameOrUnder(const aPath, aRoot: string): Boolean;
@@ -300,13 +379,23 @@ end;
 function BpPathRelativeTo(const aPath, aRoot: string): string;
 var
   lvStart: Integer;
+  lvNorm, lvFlat: string;
 begin
-  lvStart := UnderTailStart(BpPathNormalize(aPath), BpPathNormalize(aRoot));
+  lvNorm := BpPathNormalize(aPath);
+  lvFlat := CollapseDots(lvNorm);
+  lvStart := UnderTailStart(lvFlat, CompareForm(aRoot));
   if lvStart = 0 then
     Result := ''
-  else
+  else if lvFlat = lvNorm then
     // off the untrimmed form, so a directory argument keeps its trailing slash
-    Result := Copy(BpPathToSlash(aPath), lvStart, MaxInt);
+    Result := Copy(BpPathToSlash(aPath), lvStart, MaxInt)
+  else
+  begin
+    // the offset is into the resolved form, so the tail is cut from it
+    Result := Copy(lvFlat, lvStart, MaxInt);
+    if IsSep(aPath[Length(aPath)]) then
+      Result := Result + '/';
+  end;
 end;
 
 function BpPathCombine(const aBase, aRelative: string): string;

@@ -177,7 +177,7 @@ function renderBundle(name, manifestPath) {
   for (const p of paths) out.push('//   src\\' + p.replace(/\//g, '\\'));
   out.push('// Fix bugs in the modular units, then regenerate with:');
   out.push('//   node tools\\Amalgamate.js');
-  out.push('// One bundle per project: two that share a helper declare it twice.');
+  out.push('// Bundles combine in one project: a shared helper is a private copy in each.');
   out.push('');
   out.push('{$DEFINE BPAMALGAMATION}');
   out.push('');

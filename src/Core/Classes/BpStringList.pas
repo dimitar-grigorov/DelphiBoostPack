@@ -507,6 +507,8 @@ begin
 end;
 
 function TbpStringList.AddObject(const aStr: string; aObject: TObject): Integer;
+var
+  lvLow, lvHigh, lvMid: Integer;
 begin
   if FSorted then
   begin
@@ -516,9 +518,18 @@ begin
         dupIgnore: Exit;
         dupError: Error(@SDuplicateString, 0);
       end;
-      // past the equal run, so equal keys stay in insertion order
-      while (Result < FCount) and (CompareSlot(FOrder[Result], aStr) = 0) do
-        Inc(Result);
+      // past the equal run, so equal keys stay in insertion order; bisected, a long run is common
+      lvLow := Result + 1;
+      lvHigh := FCount - 1;
+      while lvLow <= lvHigh do
+      begin
+        lvMid := (lvLow + lvHigh) shr 1;
+        if CompareSlot(FOrder[lvMid], aStr) = 0 then
+          lvLow := lvMid + 1
+        else
+          lvHigh := lvMid - 1;
+      end;
+      Result := lvLow;
     end;
   end
   else

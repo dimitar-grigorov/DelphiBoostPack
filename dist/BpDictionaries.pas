@@ -8,7 +8,7 @@ unit BpDictionaries;
 //   src\Core\Classes\BpIntDictionary.pas
 // Fix bugs in the modular units, then regenerate with:
 //   node tools\Amalgamate.js
-// One bundle per project: two that share a helper declare it twice.
+// Bundles combine in one project: a shared helper is a private copy in each.
 
 {$DEFINE BPAMALGAMATION}
 

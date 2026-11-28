@@ -5,7 +5,7 @@ unit BpJsonTests;
 interface
 
 uses
-  TestFramework, SysUtils, Windows, BpJson;
+  TestFramework, SysUtils, Windows, Math, BpJson;
 
 type
   TBpJsonTests = class(TTestCase)
@@ -626,6 +626,7 @@ end;
 procedure TBpJsonTests.TestExponentPastDoubleRange;
 var
   lvValue: TbpJsonValue;
+  lvCW: Word;
 
   procedure CheckFails(const aJson: string);
   begin
@@ -681,6 +682,16 @@ begin
   CheckFloat('0.5', 0.5);
   CheckFloat('1234.5e305', 1.2345E308);
   CheckFails('1234.5e306');
+  // a DLL that masked the FPU exceptions makes Val answer +Inf instead of raising
+  lvCW := Get8087CW;
+  Set8087CW(lvCW or $3F);
+  try
+    CheckFails('1.8e308');
+  finally
+    // the sticky flags would raise on the next FWAIT once unmasked
+    ClearExceptions(False);
+    Set8087CW(lvCW);
+  end;
 end;
 
 procedure TBpJsonTests.TestDuplicateKeyKeepsLast;

@@ -4,7 +4,7 @@
 
 HTTP, JSON, hash dictionaries, SHA-256, background tasks. Pure Pascal source, no third-party DLLs, no packages to register. Copy in a unit and use it.
 
-![Delphi](https://img.shields.io/badge/Delphi-7%20to%2011.3-E62431)
+![Delphi](https://img.shields.io/badge/Delphi-7%20and%202007-E62431)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![Tests](https://img.shields.io/badge/tests-DUnit-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
@@ -36,11 +36,11 @@ A big download that does not freeze the UI, in one line:
 FTask := FClient.BeginDownloadToFile('https://host/big.zip', 'C:\temp\big.zip', HandleDone, HandleProgress);
 ```
 
-Worker thread, progress and completion events on the main thread, no `ProcessMessages`, `FTask.Cancel` whenever you like. [More examples ->](docs/FEATURES.md)
+Worker thread, progress and completion events on the main thread, no `ProcessMessages`, `FTask.Cancel` whenever you like. A 404 completes too, with no file, so check the status. [More examples ->](docs/FEATURES.md)
 
 ## Why
 
-Rewriting a 300-unit legacy app just to get a `TDictionary` is not a plan. This is the missing RTL as loose units you can lift one at a time: it targets Delphi 2007 first and is written to compile unchanged from Delphi 7 to 11.3, so it goes wherever your codebase happens to live. The scripts here build and test on Delphi 2007 and compile every unit on Delphi 7, so the low end of that range is checked rather than claimed.
+Rewriting a 300-unit legacy app just to get a `TDictionary` is not a plan. This is the missing RTL as loose units you can lift one at a time: it targets Delphi 2007 first, where the scripts build and test it, and every unit compiles on Delphi 7. Delphi 2009 and later are written for but unverified.
 
 Nearly every unit has a DUnit test unit behind it, and the crypto and hash units are checked against the published standard vectors (FIPS, RFC) and the Windows CryptoAPI, so the numbers match other implementations.
 
@@ -112,7 +112,7 @@ RunTests_D2007.cmd /bench     add the benchmarks
 tools\VerifyBundles.cmd /d7   compile the dist bundles standalone on Delphi 7
 ```
 
-`RunTests_D2007.cmd` builds the DUnit runner and runs it. See [tests/README.md](tests/README.md) for the breakdown, and note that the tests are also the most complete set of examples in the repo. The Delphi 7 claim is a compile gate, not a test run: DUnit is not part of that install, so `Build_Main_D7.cmd` compiles every unit through `src\DelphiBoostPack.dpr`, which uses them all.
+`RunTests_D2007.cmd` builds the DUnit runner and runs it; a red test or a leaked block fails the run. `/nointeg` skips the tests that touch the Credential Manager, the local mock HTTP server and the one live TLS request; `/bench` adds the benchmarks. The tests are also the most complete set of examples in the repo. Delphi 7 is a compile gate, not a test run: `Build_Main_D7.cmd` compiles every unit through `src\DelphiBoostPack.dpr`.
 
 Add `/ci` to any of them to skip the pause on failure. The compilers are found from `BDS` and `DELPHI7`, then the registry, then the default install path.
 

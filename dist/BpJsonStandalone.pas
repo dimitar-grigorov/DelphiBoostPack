@@ -6,7 +6,7 @@ unit BpJsonStandalone;
 //   src\Core\Classes\BpJson.pas
 // Fix bugs in the modular units, then regenerate with:
 //   node tools\Amalgamate.js
-// One bundle per project: two that share a helper declare it twice.
+// Bundles combine in one project: a shared helper is a private copy in each.
 
 {$DEFINE BPAMALGAMATION}
 
@@ -968,7 +968,8 @@ begin
     on E: Exception do
       BpJsonFail(aReader, 'Number out of range');
   end;
-  if lvErr <> 0 then
+  // with the FPU exceptions masked, as a DLL may leave them, Val answers +Inf and no error
+  if (lvErr <> 0) or IsInfinite(lvFloat) then
     BpJsonFail(aReader, 'Number out of range');
   Result := TbpJsonValue.CreateFloat(lvFloat);
 end;

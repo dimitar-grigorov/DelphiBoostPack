@@ -2069,7 +2069,13 @@ begin
     Result := 21866
   // iso-8859-1 is 28591 and so on up to iso-8859-15, 28605
   else if Copy(lvName, 1, 9) = 'iso-8859-' then
-    Result := 28590 + Cardinal(StrToIntDef(Copy(lvName, 10, MaxInt), 0))
+  begin
+    lvPos := StrToIntDef(Copy(lvName, 10, MaxInt), 0);
+    // checked before the sum: 'iso-8859--5' would overflow it under {$Q+}
+    if (lvPos < 1) or (lvPos > 16) then
+      Exit;
+    Result := 28590 + Cardinal(lvPos);
+  end
   else if Copy(lvName, 1, 8) = 'windows-' then
     Result := Cardinal(StrToIntDef(Copy(lvName, 9, MaxInt), CP_UTF8))
   else
