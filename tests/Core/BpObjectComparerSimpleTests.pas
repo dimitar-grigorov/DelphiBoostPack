@@ -48,6 +48,8 @@ type
     procedure TestExcludedPathIgnoresItemIndex;
     procedure TestExcludedObjectSkipsItsSubtree;
     procedure TestCompareObjectsAsStringWithOptions;
+    procedure TestStringsPropertyComparesByText;
+    procedure TestComponentRootsAreWalked;
 
     procedure TestCompareWithSameCollectionData;
     procedure TestCompareWithDifferentCollectionData;
@@ -1450,6 +1452,57 @@ begin
   finally
     Obj1.Free;
     Obj2.Free;
+  end;
+end;
+
+// TStrings publishes nothing, so its text is the value
+procedure TestTBpObjectComparer.TestStringsPropertyComparesByText;
+var
+  Obj1, Obj2: TTestWithLines;
+  Diffs: TPropDifferences;
+begin
+  Obj1 := TTestWithLines.Create;
+  Obj2 := TTestWithLines.Create;
+  try
+    Obj1.Lines.Text := 'select 1';
+    Obj2.Lines.Text := 'select 1';
+    Diffs := TbpObjectComparer.CompareObjects(Obj1, Obj2);
+    CheckEquals(0, Length(Diffs), 'the same text');
+
+    Obj2.Lines.Add('from t');
+    Diffs := TbpObjectComparer.CompareObjects(Obj1, Obj2);
+    CheckEquals(1, Length(Diffs), 'a changed text is one difference');
+    CheckEquals('Lines', Diffs[0].OldPropPath, 'property path');
+    CheckEquals(Obj1.Lines.Text, VarToStr(Diffs[0].OldValue), 'old text');
+    CheckEquals(Obj2.Lines.Text, VarToStr(Diffs[0].NewValue), 'new text');
+  finally
+    Obj1.Free;
+    Obj2.Free;
+  end;
+end;
+
+// a component is a reference only where a property points at it; as the root it is the subject
+procedure TestTBpObjectComparer.TestComponentRootsAreWalked;
+var
+  Root1, Root2: TTestRootComponent;
+  Diffs: TPropDifferences;
+begin
+  Root1 := TTestRootComponent.Create(nil);
+  Root2 := TTestRootComponent.Create(nil);
+  try
+    Root1.Caption := 'Before';
+    Root2.Caption := 'Before';
+    Diffs := TbpObjectComparer.CompareObjects(Root1, Root2);
+    CheckEquals(0, Length(Diffs), 'two components with equal properties');
+
+    Root2.Caption := 'After';
+    Diffs := TbpObjectComparer.CompareObjects(Root1, Root2);
+    CheckEquals(1, Length(Diffs), 'the changed property is the one difference');
+    CheckEquals('Caption', Diffs[0].OldPropPath, 'property path');
+    CheckEquals('After', VarToStr(Diffs[0].NewValue), 'new value');
+  finally
+    Root1.Free;
+    Root2.Free;
   end;
 end;
 

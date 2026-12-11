@@ -4,7 +4,7 @@ What each unit gives you and where it bites. The [README](../README.md) is the t
 
 **Network and async** · [TbpHttpClient](#tbphttpclient) · [TbpCancellationToken](#tbpcancellationtoken) · [TbpTask](#tbptask)
 
-**Data** · [TbpJsonValue](#tbpjsonvalue) · [BpDateUtils](#bpdateutils) · [TbpStringList](#tbpstringlist) · [TbpStrDictionary](#tbpstrdictionary) · [TbpIntDictionary](#tbpintdictionary) · [TbpIntList](#tbpintlist) · [TbpInt64List](#tbpint64list)
+**Data** · [TbpJsonValue](#tbpjsonvalue) · [BpDateUtils](#bpdateutils) · [TbpStringList](#tbpstringlist) · [TbpStrDictionary](#tbpstrdictionary) · [TbpIntDictionary](#tbpintdictionary) · [TbpObjectStore](#tbpobjectstore) · [TbpIntObjectStore](#tbpintobjectstore) · [TbpIntList](#tbpintlist) · [TbpInt64List](#tbpint64list)
 
 **Strings** · [TbpStringBuilder](#tbpstringbuilder) · [BpStrUtils](#bpstrutils)
 
@@ -215,6 +215,26 @@ Open addressing, power-of-two capacity, 0.75 load, backward-shift deletion so no
 
 The same map with `Int64` keys, no case option and no `IntArray` accessors. `GetKeys` returns a `TbpInt64DynArray`. Keys go through the Thomas Wang 64-to-32 mix, exposed as `BpHashInt64`.
 
+### [TbpObjectStore](../src/Core/Classes/BpObjectStore.pas)
+
+A string key to one object the store owns: what a `TStringList` with `Objects[]` is used for, with an O(1) lookup and no `Free` loop at the end.
+
+```pascal
+lvStore := TbpObjectStore.Create(True);         // case-insensitive keys
+lvStore.Add('main', TFileState.Create);         // the store owns it from here
+if lvStore.TryGet('MAIN', lvObject) then
+  TFileState(lvObject).Touch;
+lvStore.Remove('main');                         // frees the object
+```
+
+`Remove`, `Clear`, the destructor and a replacing `AddOrSet` free the object; `Extract` hands it back instead, and setting the same instance again frees nothing. `Add` raises on a duplicate and leaves the object with the caller. `nil` is a valid object. `ForEach` and `GetKeys` go in insertion order and a mutation during a `ForEach` callback raises. The default property reads raising on a missing key and writes as `AddOrSet`.
+
+Entries sit in a dense array in insertion order and an open-addressing index holds their positions; a removed entry stays as a dead row until the next rebuild, so churn costs amortised O(1). Keys follow the ordinal relation from [BpKeyFold](#bpkeyfold).
+
+### [TbpIntObjectStore](../src/Core/Classes/BpIntObjectStore.pas)
+
+The same store with `Int64` keys and no case option. `GetKeys` returns a `TbpInt64DynArray`, and the hash is `BpHashInt64` from [TbpIntDictionary](#tbpintdictionary).
+
 ### [TbpIntList](../src/Core/Classes/BpIntList.pas)
 
 A list of integers shaped like `TStringList`, with an `IndexOf` that does not scan: `Add`, `Delete`, `Insert`, `IndexOf`, `Find`, `Sorted`, `Duplicates`, `Capacity`, `CommaText`, `DelimitedText`, load and save.
@@ -303,7 +323,7 @@ if BpVerifyPassword(lvEntered, lvStored) then
   Login;
 ```
 
-Salt from the Windows CSPRNG, 600,000 iterations per current OWASP guidance. The record is self-describing, so the work factor travels with the hash and can be raised without breaking old rows. `BpVerifyPassword` compares in constant time and refuses a record whose iteration count or hash length is out of bounds, so a truncated row cannot authenticate; `BpHashPassword` raises `EbpPasswordHash` rather than mint one. Also `BpPBKDF2SHA256` and `BpPBKDF2SHA256Hex` as a raw KDF, `BpGenerateSalt` and `BpConstantTimeEquals`.
+Salt from the Windows CSPRNG, 600,000 iterations per current OWASP guidance. The record is passlib's `pbkdf2_sha256` format, salt and hash in its adapted Base64 (`.` for `+`, no padding), so Python reads it and this reads Python's; records written earlier with standard padded Base64 still verify. It is self-describing, so the work factor travels with the hash and can be raised without breaking old rows. `BpVerifyPassword` compares in constant time and refuses a record whose iteration count or hash length is out of bounds, so a truncated row cannot authenticate; `BpHashPassword` raises `EbpPasswordHash` rather than mint one. Also `BpPBKDF2SHA256` and `BpPBKDF2SHA256Hex` as a raw KDF, `BpGenerateSalt` and `BpConstantTimeEquals`.
 
 ### [BpBase64](../src/Core/Units/BpBase64.pas)
 
@@ -349,7 +369,7 @@ lvClient.BearerToken := TbpCredentials.GetPassword('MyApp', 'api');  // raises i
 if TbpCredentials.TryGetPassword('MyApp', 'api', lvToken) then ...   // soft version
 ```
 
-Entries land under `'<service>/<username>'` in the vault the Control Panel shows, as UTF-16LE so .NET reads them too. Plus `DeletePassword`, `FindUserNames` and `DeleteAll`. The vault is per-user: other accounts cannot read it, but any process running as you can. The `*Protected` variants add a `CryptProtectData` layer keyed by your own entropy, which is friction, not a boundary.
+Entries land under `'<service>/<username>'` in the vault the Control Panel shows, as UTF-16LE so .NET reads them too. Plus `DeletePassword`, `FindUserNames` and `DeleteAll`. The vault is per-user: other accounts cannot read it, but any process running as you can. The `*Protected` variants add a `CryptProtectData` layer keyed by your own entropy, which is friction, not a boundary. A plain `GetPassword` on such an entry raises and `TryGetPassword` answers False, rather than hand back the ciphertext.
 
 ### [TbpObjectComparer](../src/Core/Classes/BpObjectComparer.pas)
 
@@ -363,7 +383,7 @@ lvDiffs := TbpObjectComparer.CompareObjects(lvBefore, lvAfter, 0.0005, ['Modifie
 
 The overload adds a float tolerance (0 is exact; dates always are) and properties to skip: a bare name at any depth, a dotted path without item indexes only there.
 
-Each difference carries the property path and the old and new values, ready for an audit log. Collection items match by identity rather than position when they implement `IUniqueID`, which is why old and new paths are separate fields: a moved item is reported as changed, not as two unrelated edits. Items sharing an id pair up in order. A nil argument or two different classes raise `EbpObjectComparer`; nil or a changed class further down is one difference.
+Each difference carries the property path and the old and new values, ready for an audit log. Collection items match by identity rather than position when they implement `IUniqueID`, which is why old and new paths are separate fields: a moved item is reported as changed, not as two unrelated edits. Items sharing an id pair up in order. A nil argument or two different classes raise `EbpObjectComparer`; nil or a changed class further down is one difference. A `TStrings` property is compared by its `Text`. A component passed as the root has its properties walked; one reached through a property is a reference and compares by identity.
 
 ### [BpKeyFold](../src/Core/Units/BpKeyFold.pas)
 
@@ -421,7 +441,7 @@ To avoid adding ten units to a project, take one self-contained file from [dist/
 
 | Bundle | Contains |
 |--------|----------|
-| [BpDictionaries.pas](../dist/BpDictionaries.pas) | both dictionaries, the key fold and the Variant helpers |
+| [BpDictionaries.pas](../dist/BpDictionaries.pas) | both dictionaries, both object stores, the key fold and the Variant helpers |
 | [BpHashes.pas](../dist/BpHashes.pas) | SHA-256, MD5, HMAC-SHA256, PBKDF2, Base64 |
 | [BpHttpClientStandalone.pas](../dist/BpHttpClientStandalone.pas) | HTTP client, downloads, async task, cancellation token |
 | [BpJsonStandalone.pas](../dist/BpJsonStandalone.pas) | JSON reader/writer with the string builder |

@@ -1,6 +1,8 @@
-# BpDictionaries - both hash dictionaries with everything they need.
+# BpDictionaries - both hash dictionaries and both object stores with everything they need.
 # Order matters: a unit may only use units listed above it.
 Core\Units\BpKeyFold.pas
 Core\Units\BpVariantUtils.pas
 Core\Classes\BpStrDictionary.pas
 Core\Classes\BpIntDictionary.pas
+Core\Classes\BpObjectStore.pas
+Core\Classes\BpIntObjectStore.pas

@@ -71,6 +71,25 @@ type
     property Inner: TTestClassA read FInner write FInner;
   end;
 
+  // a text property, as a memo's Lines or a query's SQL
+  TTestWithLines = class(TPersistent)
+  private
+    FLines: TStrings;
+  public
+    constructor Create;
+    destructor Destroy; override;
+  published
+    property Lines: TStrings read FLines write FLines;
+  end;
+
+  // a component as the root of a comparison, as a form or a data module
+  TTestRootComponent = class(TComponent)
+  private
+    FCaption: string;
+  published
+    property Caption: string read FCaption write FCaption;
+  end;
+
 implementation
 
 constructor TTestNode.Create;
@@ -94,6 +113,18 @@ end;
 destructor TTestAuditRecord.Destroy;
 begin
   FInner.Free;
+  inherited Destroy;
+end;
+
+constructor TTestWithLines.Create;
+begin
+  inherited Create;
+  FLines := TStringList.Create;
+end;
+
+destructor TTestWithLines.Destroy;
+begin
+  FLines.Free;
   inherited Destroy;
 end;
 

@@ -13,7 +13,7 @@ type
     FList: array of Integer;
     FCount: Integer;
     FBuckets: array of Integer;   // chain heads, nil until the first IndexOf
-    FNext: array of Integer;      // next position in the chain, by position
+    FNext: array of Integer;      // next position in the chain, by position; set for linked positions only
     FSorted: Boolean;
     FDuplicates: TDuplicates;
     FDelimiter: Char;
@@ -25,6 +25,7 @@ type
     procedure Grow;
     procedure BuildIndex;
     procedure LinkAppend(aPos: Integer);
+    procedure LinkFirst(aPos: Integer);
     procedure CheckIndex(aIndex: Integer);
     procedure CheckNotSorted;
     procedure InsertItem(aIndex, aItem: Integer);
@@ -165,7 +166,7 @@ end;
 
 procedure TbpIntList.BuildIndex;
 var
-  i, lvBuckets, lvBucket: Integer;
+  i, lvBuckets: Integer;
 begin
   lvBuckets := gcBpMinBuckets;
   while lvBuckets * 3 div 4 < FCount do
@@ -174,18 +175,31 @@ begin
   for i := 0 to lvBuckets - 1 do
     FBuckets[i] := -1;
   SetLength(FNext, Length(FList));
+  // ascending, so the position that gets linked is the lowest one of its value
   for i := 0 to FCount - 1 do
+    LinkFirst(i);
+end;
+
+// only the first occurrence of a value is indexed: IndexOf wants the lowest position, and a later
+// duplicate can never become that while the index lives
+procedure TbpIntList.LinkFirst(aPos: Integer);
+var
+  lvBucket, lvPos: Integer;
+begin
+  lvBucket := Integer(IntListHash(FList[aPos]) and Cardinal(Length(FBuckets) - 1));
+  lvPos := FBuckets[lvBucket];
+  while lvPos >= 0 do
   begin
-    lvBucket := Integer(IntListHash(FList[i]) and Cardinal(lvBuckets - 1));
-    FNext[i] := FBuckets[lvBucket];
-    FBuckets[lvBucket] := i;
+    if FList[lvPos] = FList[aPos] then
+      Exit;
+    lvPos := FNext[lvPos];
   end;
+  FNext[aPos] := FBuckets[lvBucket];
+  FBuckets[lvBucket] := aPos;
 end;
 
 // only an append can keep the index: every other move renumbers positions
 procedure TbpIntList.LinkAppend(aPos: Integer);
-var
-  lvBucket: Integer;
 begin
   if FCount > Length(FBuckets) * 3 div 4 then
   begin
@@ -193,9 +207,7 @@ begin
     FBuckets := nil;
     Exit;
   end;
-  lvBucket := Integer(IntListHash(FList[aPos]) and Cardinal(Length(FBuckets) - 1));
-  FNext[aPos] := FBuckets[lvBucket];
-  FBuckets[lvBucket] := aPos;
+  LinkFirst(aPos);
 end;
 
 // lookups
@@ -216,11 +228,14 @@ begin
   if FBuckets = nil then
     BuildIndex;
   lvPos := FBuckets[Integer(IntListHash(aItem) and Cardinal(Length(FBuckets) - 1))];
-  // the whole chain, because the answer is the lowest position among duplicates
+  // the first hit is the answer: a chain holds each value once, at its lowest position
   while lvPos >= 0 do
   begin
-    if (FList[lvPos] = aItem) and ((Result < 0) or (lvPos < Result)) then
+    if FList[lvPos] = aItem then
+    begin
       Result := lvPos;
+      Exit;
+    end;
     lvPos := FNext[lvPos];
   end;
 end;

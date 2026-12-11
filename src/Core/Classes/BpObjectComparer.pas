@@ -118,6 +118,9 @@ end;
 procedure ComparePair(aOld, aNew: TObject; const aOldPath, aNewPath, aIdx: string;
   var aState: TCompareState); forward;
 
+procedure WalkPair(aOld, aNew: TObject; const aOldPath, aNewPath, aIdx: string;
+  var aState: TCompareState); forward;
+
 procedure CompareCollections(aOld, aNew: TCollection; const aOldPath, aNewPath: string;
   var aState: TCompareState); forward;
 
@@ -153,7 +156,8 @@ begin
   end;
   lvState.Path := TList.Create;
   try
-    ComparePair(aOld, aNew, '', '', '', lvState);
+    // walked, not ComparePair: a component as the root is the subject, not a reference
+    WalkPair(aOld, aNew, '', '', '', lvState);
   finally
     lvState.Path.Free;
   end;
@@ -197,10 +201,22 @@ begin
       AddDiff(aState, TPropDifference.Create(aOldPath, aNewPath,
         _ComponentName(TComponent(aOld)), _ComponentName(TComponent(aNew)), aIdx));
   end
-  else if aState.Path.IndexOf(aOld) < 0 then
+  else
+    WalkPair(aOld, aNew, aOldPath, aNewPath, aIdx, aState);
+end;
+
+// both sides exist and share a class
+procedure WalkPair(aOld, aNew: TObject; const aOldPath, aNewPath, aIdx: string;
+  var aState: TCompareState);
+begin
+  if aState.Path.IndexOf(aOld) < 0 then
   begin
     aState.Path.Add(aOld);
     try
+      // TStrings publishes nothing, so the text is the value
+      if (aOld is TStrings) and (TStrings(aOld).Text <> TStrings(aNew).Text) then
+        AddDiff(aState, TPropDifference.Create(aOldPath, aNewPath, TStrings(aOld).Text,
+          TStrings(aNew).Text, aIdx));
       if aOld is TCollection then
         CompareCollections(TCollection(aOld), TCollection(aNew), aOldPath, aNewPath, aState)
       else if aOld.ClassInfo <> nil then

@@ -91,6 +91,7 @@ type
     procedure TestFindOnUnsortedListUsesTheIndex;
     procedure TestIndexOfReturnsFirstOfDuplicates;
     procedure TestIndexOfSurvivesAnAppend;
+    procedure TestIndexOfKeepsTheLowestWhenDuplicatesAreAppended;
     procedure TestIndexOfAfterDeleteRebuilds;
     procedure TestIndexOfOnSortedListFindsFirstOfRun;
     procedure TestDuplicatesIgnoreDropsOnSortedAdd;
@@ -1040,6 +1041,28 @@ begin
   CheckEquals(50, FBpIntList.IndexOf(50), 'an item from before the appends');
   CheckEquals(999, FBpIntList.IndexOf(999), 'and one appended after the build');
   CheckEquals(-1, FBpIntList.IndexOf(1000), 'a value that was never added');
+end;
+
+// duplicates appended to a live index are not linked, so the first one must still answer
+procedure TBpIntListTests.TestIndexOfKeepsTheLowestWhenDuplicatesAreAppended;
+var
+  i: Integer;
+begin
+  for i := 0 to 4 do
+    FBpIntList.Add(i);
+  CheckEquals(3, FBpIntList.IndexOf(3), 'builds the index');
+  // 8 items: the 16 bucket index is dropped only past 12, so these lookups read the live one
+  FBpIntList.Add(3);
+  FBpIntList.Add(77);
+  FBpIntList.Add(77);
+  CheckEquals(3, FBpIntList.IndexOf(3), 'an old value appended again');
+  CheckEquals(6, FBpIntList.IndexOf(77), 'a new value appended twice');
+  for i := 0 to 99 do
+    FBpIntList.Add(77);
+  CheckEquals(3, FBpIntList.IndexOf(3), 'after the rebuild');
+  CheckEquals(6, FBpIntList.IndexOf(77), 'the lowest of a long run after the rebuild');
+  FBpIntList.Delete(6);
+  CheckEquals(6, FBpIntList.IndexOf(77), 'the next duplicate once the first is deleted');
 end;
 
 procedure TBpIntListTests.TestIndexOfAfterDeleteRebuilds;

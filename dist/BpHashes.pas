@@ -207,9 +207,11 @@ function BpGenerateSalt(aLen: Integer): AnsiString;
 // no early exit on mismatch, so timing does not leak where the strings differ
 function BpConstantTimeEquals(const A, B: AnsiString): Boolean;
 // salt + derive + format in one call; the overload picks the iteration count
+// the record is passlib's pbkdf2_sha256: $pbkdf2-sha256$<rounds>$<salt>$<hash>, both in its adapted Base64
 function BpHashPassword(const aPassword: AnsiString): string; overload;
 function BpHashPassword(const aPassword: AnsiString; aIterations: Integer): string; overload;
 // re-derives and compares in constant time; malformed input is False, not a raise
+// also reads the standard Base64 with padding that this unit wrote before it matched passlib
 function BpVerifyPassword(const aPassword: AnsiString; const aStored: string): Boolean;
 // ---------------- end BpPasswordHash.pas interface ----------------
 
@@ -1321,6 +1323,32 @@ begin
   Result := lvDiff = 0;
 end;
 
+// passlib's ab64: standard Base64 with '.' for '+' and no padding
+function Ab64Encode(const aBytes: AnsiString): string;
+var
+  i: Integer;
+begin
+  Result := Base64Encode(aBytes);
+  while (Result <> '') and (Result[Length(Result)] = '=') do
+    SetLength(Result, Length(Result) - 1);
+  for i := 1 to Length(Result) do
+    if Result[i] = '+' then
+      Result[i] := '.';
+end;
+
+// Base64Decode takes padded and unpadded input alike, so only the alphabet needs mapping back
+function Ab64Decode(const aText: string): TBytes;
+var
+  lvText: string;
+  i: Integer;
+begin
+  lvText := aText;
+  for i := 1 to Length(lvText) do
+    if lvText[i] = '.' then
+      lvText[i] := '+';
+  Result := Base64Decode(lvText);
+end;
+
 function BpHashPassword(const aPassword: AnsiString): string;
 begin
   Result := BpHashPassword(aPassword, gcBpPasswordHashIterations);
@@ -1337,7 +1365,7 @@ begin
   lvSalt := BpGenerateSalt(gcBpPasswordHashSaltLen);
   lvKey := BpPBKDF2SHA256(aPassword, lvSalt, aIterations, gcBpPasswordHashKeyLen);
   Result := Format('$%s$%d$%s$%s', [gcBpPasswordHashScheme, aIterations,
-    Base64Encode(lvSalt), Base64Encode(lvKey)]);
+    Ab64Encode(lvSalt), Ab64Encode(lvKey)]);
 end;
 
 function BpVerifyPassword(const aPassword: AnsiString; const aStored: string): Boolean;
@@ -1368,7 +1396,7 @@ begin
   lvSaltBytes := nil;
   lvHashBytes := nil;
   try
-    // expected shape: $pbkdf2-sha256$<iterations>$<saltB64>$<hashB64>
+    // expected shape: $pbkdf2-sha256$<iterations>$<salt>$<hash>
     if (aStored = '') or (aStored[1] <> '$') then
       Exit;
     lvRest := Copy(aStored, 2, MaxInt);
@@ -1387,9 +1415,9 @@ begin
     lvIterations := StrToIntDef(lvIterStr, 0);
     if (lvIterations < 1) or (lvIterations > gcBpPasswordHashMaxIterations) then
       Exit;
-    // Base64Decode raises on garbage; the except below turns that into False
-    lvSaltBytes := Base64Decode(lvSaltB64);
-    lvHashBytes := Base64Decode(lvHashB64);
+    // Ab64Decode raises on garbage; the except below turns that into False
+    lvSaltBytes := Ab64Decode(lvSaltB64);
+    lvHashBytes := Ab64Decode(lvHashB64);
     if Length(lvSaltBytes) = 0 then
       Exit;
     // a floor as well as a ceiling, or a cut-off record verifies by chance

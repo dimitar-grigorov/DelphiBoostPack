@@ -18,6 +18,7 @@ type
     procedure TestPbkdf2BadArgs;
     procedure TestHashVerifyRoundTrip;
     procedure TestVerifyExternalRecord;
+    procedure TestVerifyPasslibRecord;
     procedure TestVerifyWrongPassword;
     procedure TestVerifyTamperedRecord;
     procedure TestVerifyMalformedInput;
@@ -107,6 +108,21 @@ begin
   lvStored := BpHashPassword('', 500);
   CheckTrue(BpVerifyPassword('', lvStored), 'empty password');
   CheckFalse(BpVerifyPassword('x', lvStored), 'empty record vs non-empty password');
+end;
+
+procedure TBpPasswordHashTests.TestVerifyPasslibRecord;
+const
+  // a passlib pbkdf2_sha256 record for 'password', checked against an independent PBKDF2
+  lcPasslib = '$pbkdf2-sha256$6400$.6UI/S.nXIk8jcbdHx3Fhg$98jZicV16ODfEsEZeYPGHU3kbrUrvUEXOPimVSQDD44';
+var
+  lvStored: string;
+begin
+  CheckTrue(BpVerifyPassword('password', lcPasslib), 'a passlib record verifies');
+  CheckFalse(BpVerifyPassword('Password', lcPasslib), 'wrong password against a passlib record');
+  // what this unit writes is the same alphabet: no '+' and no padding
+  lvStored := BpHashPassword('pw', 1000);
+  CheckEquals(0, Pos('+', lvStored) + Pos('=', lvStored), lvStored);
+  CheckTrue(BpVerifyPassword('pw', lvStored), 'round trip');
 end;
 
 procedure TBpPasswordHashTests.TestVerifyExternalRecord;
@@ -239,8 +255,8 @@ begin
   CheckEquals(32, gcBpPasswordHashKeyLen, 'default key length');
   lvStored := BpHashPassword('pw', 1000);
   CheckEquals('$pbkdf2-sha256$1000$', Copy(lvStored, 1, 20), 'record prefix');
-  // 16 salt bytes -> 24 base64 chars, 32 key bytes -> 44, plus 4 separators
-  CheckEquals(Length('$pbkdf2-sha256$1000$') + 24 + 1 + 44, Length(lvStored), 'record length');
+  // 16 salt bytes -> 22 unpadded base64 chars, 32 key bytes -> 43, plus 4 separators
+  CheckEquals(Length('$pbkdf2-sha256$1000$') + 22 + 1 + 43, Length(lvStored), 'record length');
 end;
 
 // BpGenerateSalt being random is not the same as BpHashPassword calling it
@@ -251,8 +267,8 @@ begin
   lvA := BpHashPassword('pw', 1000);
   lvB := BpHashPassword('pw', 1000);
   CheckFalse(lvA = lvB, 'one password twice must not give one record');
-  // the salt is the 24 base64 characters after '$pbkdf2-sha256$1000$'
-  CheckFalse(Copy(lvA, 21, 24) = Copy(lvB, 21, 24), 'the salt itself must differ');
+  // the salt is the 22 base64 characters after '$pbkdf2-sha256$1000$'
+  CheckFalse(Copy(lvA, 21, 22) = Copy(lvB, 21, 22), 'the salt itself must differ');
   CheckTrue(BpVerifyPassword('pw', lvA), 'first record verifies');
   CheckTrue(BpVerifyPassword('pw', lvB), 'second record verifies');
 end;

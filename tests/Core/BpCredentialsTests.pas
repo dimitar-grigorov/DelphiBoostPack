@@ -41,7 +41,7 @@ type
     procedure TestProtectedRoundTrip;
     procedure TestProtectedWrongEntropy;
     procedure TestProtectedMissingEntry;
-    procedure TestProtectedBlobIsNotPlaintext;
+    procedure TestPlainReadRefusesAProtectedEntry;
   end;
 
 implementation
@@ -295,13 +295,23 @@ begin
   end;
 end;
 
-procedure TBpCredentialsTests.TestProtectedBlobIsNotPlaintext;
+procedure TBpCredentialsTests.TestPlainReadRefusesAProtectedEntry;
+var
+  lvSecret: WideString;
 begin
   Track('vip');
   TbpCredentials.SetPasswordProtected(FService, 'vip', 'top-secret', 'pepper');
-  // the stored blob is DPAPI ciphertext, not the secret itself
-  CheckFalse(TbpCredentials.GetPassword(FService, 'vip') = WideString('top-secret'),
-    'plain read must not see the plaintext');
+  // the stored blob is DPAPI ciphertext: handing it out as a secret would be garbage
+  try
+    TbpCredentials.GetPassword(FService, 'vip');
+    Fail('a plain read of a protected entry must raise');
+  except
+    on E: EbpCredentials do
+      Check(Pos('GetPasswordProtected', E.Message) > 0, E.Message);
+  end;
+  lvSecret := 'untouched';
+  CheckFalse(TbpCredentials.TryGetPassword(FService, 'vip', lvSecret), 'try get answers False');
+  CheckWideEquals('', lvSecret, 'no ciphertext handed back');
 end;
 
 initialization

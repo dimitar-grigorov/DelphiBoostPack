@@ -16,9 +16,9 @@ type
   TbpCredentials = class
   public
     class procedure SetPassword(const aService, aUserName, aSecret: WideString);
-    // raises EbpCredentials when the entry does not exist
+    // raises EbpCredentials when the entry does not exist or was stored by SetPasswordProtected
     class function GetPassword(const aService, aUserName: WideString): WideString;
-    // False when the entry is missing or the vault cannot be read; never raises
+    // False when the entry is missing, protected, or the vault cannot be read; never raises
     class function TryGetPassword(const aService, aUserName: WideString;
       out aSecret: WideString): Boolean;
     // True when the entry existed, False when it was not there
@@ -53,6 +53,10 @@ const
   gcCredMaxBlobSize = 5 * 512;
   gcCredMaxTargetNameLen = 32767;
   gcComment = WideString('Stored by DelphiBoostPack');
+  // what CryptProtectData output starts with: version 1, then the DPAPI provider GUID
+  // df9d8cd0-1501-11d1-8c7a-00c04fc297eb
+  gcDpapiHeader: array[0..19] of Byte = ($01, $00, $00, $00, $D0, $8C, $9D, $DF, $01, $15,
+    $D1, $11, $8C, $7A, $00, $C0, $4F, $C2, $97, $EB);
 
 type
   // wincred.h CREDENTIALW; 'Type' is a Pascal keyword, hence CredType
@@ -203,6 +207,12 @@ begin
   Result := True;
 end;
 
+function IsProtectedBlob(const aBlob: AnsiString): Boolean;
+begin
+  Result := (Length(aBlob) >= SizeOf(gcDpapiHeader)) and
+    CompareMem(PAnsiChar(aBlob), @gcDpapiHeader, SizeOf(gcDpapiHeader));
+end;
+
 function SecretToBytes(const aSecret: WideString): AnsiString;
 begin
   SetLength(Result, Length(aSecret) * SizeOf(WideChar));
@@ -249,6 +259,14 @@ begin
   aSecret := '';
   Result := TryReadBlob(aService, aUserName, lvBlob, aRaise);
   try
+    // decoded as UTF-16 the ciphertext would come back as a plausible garbage secret
+    if Result and IsProtectedBlob(lvBlob) then
+    begin
+      Result := False;
+      if aRaise then
+        raise EbpCredentials.CreateFmt('Credential for service ''%s'', user ''%s'' is ' +
+          'protected: read it with GetPasswordProtected', [string(aService), string(aUserName)]);
+    end;
     if Result then
       aSecret := BytesToSecret(lvBlob);
   finally
