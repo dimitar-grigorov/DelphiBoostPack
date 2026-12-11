@@ -1,6 +1,7 @@
 unit BpStringList;
 
 // A TStrings with O(1) IndexOf and IndexOfName; hash, equality and order share one ordinal relation (BpKeyFold).
+// IndexOf, IndexOfName and an unsorted Find may build or refresh the index, so readers on two threads need a lock.
 
 interface
 
