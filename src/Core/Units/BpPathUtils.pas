@@ -357,8 +357,12 @@ begin
 end;
 
 function BpPathIsSameOrUnder(const aPath, aRoot: string): Boolean;
+var
+  lvPath, lvRoot: string;
 begin
-  Result := BpPathSame(aPath, aRoot) or BpPathIsUnder(aPath, aRoot);
+  lvPath := CompareForm(aPath);
+  lvRoot := CompareForm(aRoot);
+  Result := BpFoldedSame(lvPath, lvRoot) or (UnderTailStart(lvPath, lvRoot) > 0);
 end;
 
 function BpPathUnderAnyRoot(const aPath: string;
